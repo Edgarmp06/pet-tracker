@@ -6,12 +6,16 @@ const mockSignInWithPassword: jest.Mock<
 const mockSignUp: jest.Mock<
   (...args: any[]) => Promise<{ data: { user: unknown }; error: unknown }>
 > = jest.fn();
+const mockGetSession: jest.Mock<
+  (...args: any[]) => Promise<{ data: { session: unknown }; error: unknown }>
+> = jest.fn();
 
 jest.mock('../../src/infrastructure/config/supabaseClient', () => ({
   getSupabaseClient: () => ({
     auth: {
       signInWithPassword: mockSignInWithPassword,
       signUp: mockSignUp,
+      getSession: mockGetSession,
     },
   }),
 }));
@@ -25,6 +29,7 @@ describe('SupabaseAuthAdapter', () => {
   beforeEach(() => {
     mockSignInWithPassword.mockReset();
     mockSignUp.mockReset();
+    mockGetSession.mockReset();
     adapter = new SupabaseAuthAdapter();
   });
 
@@ -64,5 +69,18 @@ describe('SupabaseAuthAdapter', () => {
     await expect(
       adapter.login('nadie@example.com', 'loquesea1'),
     ).rejects.toThrow('Email o contraseña incorrectos.');
+  });
+
+  it('getCurrentUser no se queda esperando para siempre si Supabase nunca responde', async () => {
+    jest.useFakeTimers();
+    // Promesa que nunca se resuelve ni se rechaza: simula una red colgada
+    // (host inalcanzable, sin excepción) al comprobar la sesión al arrancar.
+    mockGetSession.mockReturnValue(new Promise(() => {}));
+
+    const resultado = adapter.getCurrentUser();
+    await jest.advanceTimersByTimeAsync(8_000);
+
+    await expect(resultado).resolves.toBeNull();
+    jest.useRealTimers();
   });
 });

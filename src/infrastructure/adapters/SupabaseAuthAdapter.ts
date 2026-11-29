@@ -2,6 +2,22 @@ import { getSupabaseClient } from '../config/supabaseClient';
 import { IAuthService } from '../../domain/ports/IAuthService';
 import { User } from '../../domain/entities/User';
 
+const TIMEOUT_COMPROBAR_SESION_MS = 8000;
+
+// `auth.getSession()` puede intentar refrescar el token contra la red si la
+// sesión guardada ha caducado. Si el host no responde (sin llegar a dar un
+// error de red explícito), la promesa no se resuelve ni se rechaza nunca:
+// el arranque de la app (App.tsx) se queda con el spinner de carga para
+// siempre, sin que eso cuente como un crash para Play Console.
+function tiempoAgotado(ms: number): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    setTimeout(
+      () => reject(new Error('Tiempo de espera agotado al comprobar la sesión')),
+      ms,
+    );
+  });
+}
+
 const toDomainUser = (supabaseUser: {
   id: string;
   email?: string | null;
@@ -21,7 +37,10 @@ const toDomainUser = (supabaseUser: {
 export class SupabaseAuthAdapter implements IAuthService {
   async getCurrentUser(): Promise<User | null> {
     try {
-      const { data, error } = await getSupabaseClient().auth.getSession();
+      const { data, error } = await Promise.race([
+        getSupabaseClient().auth.getSession(),
+        tiempoAgotado(TIMEOUT_COMPROBAR_SESION_MS),
+      ]);
       if (error) {
         console.error('Error al recuperar la sesión de Supabase:', error);
         return null;
